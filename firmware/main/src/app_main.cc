@@ -495,6 +495,7 @@ public:
         // ESP-SR AFE holds VAD_SPEECH for vad_min_noise_ms (200ms) after voice drops; subtract it
         // so total user-perceived pause matches the configured speech_end_silence_ms.
         constexpr uint32_t kAfeVadMinNoiseMs = 200U;
+        constexpr int64_t kMinListenMs = 5500;
         const uint32_t extra_silence_target_ms =
             (end_silence_cfg_ms > kAfeVadMinNoiseMs)
                 ? std::max<uint32_t>(end_silence_cfg_ms - kAfeVadMinNoiseMs, 60U)
@@ -515,17 +516,23 @@ public:
                 const int64_t clean_elapsed_ms = NowMillis() - uplink_started_ms_;
                 speech_active_ms_ = std::max(speech_active_ms_, core0_voiced_ms);
                 silence_after_speech_ms_ = core0_silence_ms;
-                if (speech_active_ms_ >= 120U) {
+                // 累计 300ms 人声才算开口；零星噪声或残余回声不能提前触发“说完”判定。
+                if (!heard_speech_ && speech_active_ms_ >= 300U) {
                     heard_speech_ = true;
+                    ESP_LOGI(kTag, "speech detected after %lldms voiced_ms=%lu",
+                             static_cast<long long>(clean_elapsed_ms),
+                             static_cast<unsigned long>(speech_active_ms_));
                 }
-                if (clean_elapsed_ms >= 40 && heard_speech_ &&
+                // 唤醒后至少监听 5.5 秒：这段时间内的停顿不结束本轮，给用户留足开口和思考的时间。
+                if (clean_elapsed_ms >= kMinListenMs && heard_speech_ &&
                     silence_after_speech_ms_ >= extra_silence_target_ms) {
                     finish_reason = "vad_end";
                 }
-                if (finish_reason == nullptr && !heard_speech_ && clean_elapsed_ms >= 5500) {
+                if (finish_reason == nullptr && !heard_speech_ && clean_elapsed_ms >= kMinListenMs) {
                     finish_reason = "no_speech_timeout";
                 }
-                if (finish_reason == nullptr && clean_elapsed_ms >= 12000) {
+                // 说话中的长句上限放宽到 30 秒（Host 单段上限 60 秒）。
+                if (finish_reason == nullptr && clean_elapsed_ms >= 30000) {
                     finish_reason = "max_duration";
                 }
             }

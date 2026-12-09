@@ -547,7 +547,9 @@ void AudioEngine::PlayWakeChime() {
         wake_chime_playing_.store(true, std::memory_order_release);
     }
 #endif
-    skip_uplink_samples_.store((cfg_.uplink_sample_rate * 80U) / 1000U, std::memory_order_relaxed);
+    // 提示音写入 codec 后扬声器仍有 DMA 缓冲与房间回声；跳过随后 250ms，避免回声被当成开口说话，
+    // 进而在用户真正开口前就因“说完后的静音”结束本轮。
+    skip_uplink_samples_.store((cfg_.uplink_sample_rate * 250U) / 1000U, std::memory_order_relaxed);
     wake_chime_pending_.store(true, std::memory_order_release);
 }
 
